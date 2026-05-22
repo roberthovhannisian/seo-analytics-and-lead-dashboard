@@ -1,0 +1,869 @@
+{
+  "name": "SEO Analytics Dashboard - Weekly Update",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "weeks", "triggerAtDay": [1], "triggerAtHour": 6 }]
+        }
+      },
+      "id": "37f79629-89d2-4374-be5c-f4c3225aa5fe",
+      "name": "Weekly Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-3888, 4480]
+    },
+    {
+      "parameters": {
+        "url": "https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed?url=https://YOUR_TARGET_DOMAIN.com/&strategy=desktop&category=performance&category=accessibility&category=best-practices&category=seo&key=YOUR_GOOGLE_PAGESPEED_API_KEY",
+        "options": {}
+      },
+      "id": "04071cc5-5f78-4925-934f-04dad82053a6",
+      "name": "Pagespeed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 3456],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\nreturn items.map(item => {\n  const lr = item.json?.lighthouseResult || {};\n  const categories = lr.categories || {};\n  const audits = lr.audits || {};\n  const weights = { 'first-contentful-paint':10,'speed-index':10,'largest-contentful-paint':25,'total-blocking-time':30,'cumulative-layout-shift':25 };\n  let weightedSum = 0, totalWeight = 0;\n  for (const [id, w] of Object.entries(weights)) {\n    const s = audits[id]?.score;\n    if (typeof s === 'number') { weightedSum += s * w; totalWeight += w; }\n  }\n  const perf = totalWeight > 0 ? Math.round((weightedSum/totalWeight)*100) : null;\n  return { json: { scores: {\n    performance:    perf ?? (categories.performance?.score != null ? Math.round(categories.performance.score*100) : 0),\n    accessibility:  categories.accessibility?.score != null ? Math.round(categories.accessibility.score*100) : 0,\n    best_practices: categories['best-practices']?.score != null ? Math.round(categories['best-practices'].score*100) : 0,\n    seo:            categories.seo?.score != null ? Math.round(categories.seo.score*100) : 0,\n    fcp_ms: audits['first-contentful-paint']?.numericValue != null ? Math.round(audits['first-contentful-paint'].numericValue) : null,\n    lcp_ms: audits['largest-contentful-paint']?.numericValue != null ? Math.round(audits['largest-contentful-paint'].numericValue) : null,\n    tbt_ms: audits['total-blocking-time']?.numericValue != null ? Math.round(audits['total-blocking-time'].numericValue) : null,\n    cls:    audits['cumulative-layout-shift']?.numericValue != null ? parseFloat(audits['cumulative-layout-shift'].numericValue.toFixed(3)) : 0\n  }}};\n});"
+      },
+      "id": "8000108e-10c6-4d86-92ad-5f6cce26b6bc",
+      "name": "Parse Lighthouse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 3456]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ scores: $json.scores }) }}",
+        "options": {}
+      },
+      "id": "adfe4994-86de-4fe0-abcc-560b114a17e0",
+      "name": "POST Scores to Dashboard",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 3456]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v1/scrape",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_FIRECRAWL_API_KEY" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"url\":\"https://YOUR_TARGET_DOMAIN.com\",\"formats\":[\"rawHtml\"]}",
+        "options": {}
+      },
+      "id": "6af0668b-46bc-47b2-8434-3b265f47ea24",
+      "name": "Firecrawl",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 3648]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $input.first().json;\nconst metadata = data?.data?.metadata || {};\nreturn [{ json: { technical: {\n  is_crawlable:     metadata.statusCode === 200 ? 1 : 0,\n  https_security:   (metadata.sourceURL || '').startsWith('https') ? 1 : 0,\n  meta_description: metadata.description ? 1 : 0,\n  mobile_viewport:  Array.isArray(metadata.viewport)\n    ? (metadata.viewport.some(v => v.includes('width=device-width')) ? 1 : 0)\n    : ((metadata.viewport || '').includes('width=device-width') ? 1 : 0)\n}}}];"
+      },
+      "id": "76a1266f-a8a3-406c-9274-e093828b8f44",
+      "name": "Parse Technical Health",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 3648]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ technical: $json.technical }) }}",
+        "options": {}
+      },
+      "id": "711e5459-9dd4-4c81-93a3-f382b9e5f2d9",
+      "name": "POST Technical Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 3648]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Based on this website data for YOUR_TARGET_DOMAIN.com, generate a business overview with these exact fields:\n\n- Description (2-3 sentences about what the company does)\n- Target Audience (who they serve)\n- Value Proposition (their main selling point, one line)\n- Competitors (3-4 main competitors)\n- E-E-A-T Signals (3 specific recommendations)\n- Local SEO Strategy (1-2 specific recommendations)\n\nReturn as JSON only, no extra text.\n\nCompany URL: {{ $json.data.metadata.sourceURL }}\nPage Title: {{ $json.data.metadata.title }}\nMeta Description: {{ $json.data.metadata.description }}",
+        "options": {}
+      },
+      "id": "1d944615-c5f5-4a54-b798-4ca823ab89c0",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [-1760, 3536]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "YOUR_MODEL_NAME",
+          "mode": "list",
+          "cachedResultName": "Your LLM Model"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "7a97845d-2bdf-4c98-9803-6b6213dfd803",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [-1760, 3760],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "YOUR_OPENAI_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "073ebc97-c55f-4723-9f83-9166b59ee244",
+      "name": "Think",
+      "type": "@n8n/n8n-nodes-langchain.toolThink",
+      "typeVersion": 1.1,
+      "position": [-1632, 3760]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst rawOutput = $input.first().json.output;\nlet parsed;\ntry { parsed = JSON.parse(rawOutput.replace(/```json|```/g,'').trim()); } catch(e) { parsed = {}; }\nconst flatten = (val) => Array.isArray(val) ? val.join(', ') : (val || '');\nreturn [{ json: { business: {\n  description:        parsed.Description || '',\n  target_audience:    parsed.TargetAudience || '',\n  value_proposition:  parsed.ValueProposition || '',\n  competitors:        flatten(parsed.Competitors),\n  eeat_signals:       flatten(parsed.EEATSignals),\n  local_seo_strategy: flatten(parsed.LocalSEOStrategy)\n}}}];"
+      },
+      "id": "79c79447-96e9-4baa-bc85-8a910b1d32ca",
+      "name": "Parse Business Overview",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1408, 3648]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ business_overview: $json.business }) }}",
+        "options": {}
+      },
+      "id": "46ee7020-6b84-40ad-9710-d849850f76b3",
+      "name": "POST Business Overview",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1184, 3648]
+    },
+    {
+      "parameters": {
+        "jsCode": "const LANGUAGE = 'English'; const LOCATION = 'United States';\nconst RAW_KEYWORDS = ['YOUR_KEYWORD_1', 'YOUR_KEYWORD_2'];\nconst keywords = [...new Set(RAW_KEYWORDS.map(k=>k.trim().toLowerCase()))].filter(k=>k.length>1);\nconst batches = []; for(let i=0;i<keywords.length;i+=700) batches.push(keywords.slice(i,i+700));\nreturn batches.map((batch,i) => ({ json: { language:LANGUAGE, location:LOCATION, keywords:batch, batch:i+1, total:keywords.length } }));"
+      },
+      "id": "863819e0-22a5-4669-aa3a-2bdf84de29ed",
+      "name": "KeyWords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2672, 3936]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/keywords_data/google_ads/search_volume/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=[{\"keywords\":{{ JSON.stringify($json.keywords) }},\"language_name\":\"{{ $json.language }}\",\"location_name\":\"{{ $json.location }}\"}]",
+        "options": {}
+      },
+      "id": "2fa69f19-ffed-4530-aa4f-6868f51e2870",
+      "name": "DataForSEO Labs API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2336, 3936],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst task = $input.first().json?.tasks?.[0];\nif (!task || task.status_code !== 20000) return [{ json: { keywords: [] } }];\nconst keywords = (task.result || []).map(item => {\n  const monthly = item.monthly_searches || [];\n  let delta = 0;\n  if (monthly.length >= 2) delta = (monthly[0]?.search_volume||0) - (monthly[1]?.search_volume||0);\n  const comp = item.competition_index;\n  return { keyword:item.keyword, volume:item.search_volume||0, cpc:item.cpc?Number(item.cpc.toFixed(2)):0, competition:comp==null?'Medium':comp<33?'Low':comp<66?'Medium':'High', intent:'Commercial', monthly_delta:delta };\n}).sort((a,b)=>b.volume-a.volume);\nreturn [{ json: { keywords } }];"
+      },
+      "id": "44bd8614-23e7-4f3c-b540-0f19972a1082",
+      "name": "Parse Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1984, 3936]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ keywords: $json.keywords }) }}",
+        "options": {}
+      },
+      "id": "7078fee0-6925-442d-835e-0d0c26ba40f8",
+      "name": "POST Keywords",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1696, 3936]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/dataforseo_labs/google/domain_rank_overview/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "[{\"target\":\"YOUR_TARGET_DOMAIN.com\",\"language_code\":\"en\",\"location_code\":2840}]",
+        "options": {}
+      },
+      "id": "dfb6d779-8f1b-4221-b916-3f67de54f2cd",
+      "name": "DataForSEO Labs API1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 4128],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst organic = $input.first().json?.tasks?.[0]?.result?.[0]?.items?.[0]?.metrics?.organic;\nif (!organic) return [{ json: { domain: { domain_rank:0, organic_traffic:0, organic_keywords:0, traffic_value_usd:0 } } }];\nconst top10 = (organic.pos_1||0)+(organic.pos_2_3||0)+(organic.pos_4_10||0);\nconst total = organic.count||1;\nreturn [{ json: { domain: { domain_rank:Math.min(100,Math.round((top10/total)*100+Math.log10(total+1)*10)), organic_traffic:Math.round(organic.etv||0), organic_keywords:organic.count||0, traffic_value_usd:Math.round(organic.estimated_paid_traffic_cost||0) } } }];"
+      },
+      "id": "22eb5032-9b17-425b-9685-cb657fabc44d",
+      "name": "Parse Domain Rank",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 4128]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domain: $json.domain }) }}",
+        "options": {}
+      },
+      "id": "cf28b407-22dc-4500-a614-c5a2a05abf86",
+      "name": "POST Domain Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 4128]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/dataforseo_labs/google/historical_rank_overview/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "[{\"target\":\"YOUR_TARGET_DOMAIN.com\",\"language_code\":\"en\",\"location_code\":2840}]",
+        "options": {}
+      },
+      "id": "ccbb356b-6062-470c-8990-41691890edae",
+      "name": "DataForSEO Labs API2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 4320],
+      "retryOnFail": true,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.first().json?.tasks?.[0]?.result?.[0]?.items;\nif (!items) return [{ json: { traffic_trend: [] } }];\nconst months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\nconst now = new Date();\nconst trend = items.filter(i=>i?.metrics?.organic?.etv!=null).slice(-6).map((item,idx,arr)=>{\n  const d = new Date(now.getFullYear(), now.getMonth()-(arr.length-1-idx), 1);\n  return { month_label: months[d.getMonth()]+' '+d.getFullYear(), traffic: Math.round(item.metrics.organic.etv) };\n});\nreturn [{ json: { traffic_trend: trend } }];"
+      },
+      "id": "b361a373-6a81-41a6-8050-9d06b24b8de8",
+      "name": "Parse Traffic History",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 4320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ traffic_trend: $json.traffic_trend }) }}",
+        "options": {}
+      },
+      "id": "c846831d-656d-4063-ba60-490836a2bad3",
+      "name": "POST Traffic History",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 4320],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/backlinks/summary/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "[{\"target\":\"YOUR_TARGET_DOMAIN.com\",\"include_subdomains\":true}]",
+        "options": {}
+      },
+      "id": "aad31f36-bb87-4f5d-b05d-b642fbdc1c8a",
+      "name": "DataForSEO Backlinks Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 4512],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst task = $input.first().json?.tasks?.[0];\nif (!task || task.status_code !== 20000) return [{ json: { domain: { total_backlinks:0, referring_domains:0, dofollow_ratio:0, new_backlinks_30d:0 } } }];\nconst r = task.result?.[0] || {};\nconst total_referring = r.referring_domains || 0;\nconst nofollow_referring = r.referring_domains_nofollow || 0;\nconst dofollow_ratio = total_referring > 0 ? Math.round(((total_referring - nofollow_referring) / total_referring) * 100) : 0;\nreturn [{ json: { domain: {\n  total_backlinks:   r.total_count || r.backlinks || 0,\n  referring_domains: total_referring,\n  dofollow_ratio:    dofollow_ratio,\n  new_backlinks_30d: r.new_backlinks_30d || r.new_lost_backlinks?.new_backlinks || 0\n}}}];"
+      },
+      "id": "dcefc046-85c7-4906-9842-85765d01258c",
+      "name": "Parse Backlinks Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 4512]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domain: $json.domain }) }}",
+        "options": {}
+      },
+      "id": "15741cb1-1fef-4c91-9874-54dff6500901",
+      "name": "POST Backlinks Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 4512]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/backlinks/referring_domains/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "[{\"target\":\"YOUR_TARGET_DOMAIN.com\",\"limit\":10,\"order_by\":[\"rank,desc\"],\"include_subdomains\":true}]",
+        "options": {}
+      },
+      "id": "c921a8cf-aceb-484f-9f9c-716013826df9",
+      "name": "DataForSEO Referring Domains",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 4704],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst task = $input.first().json?.tasks?.[0];\nif (!task || task.status_code !== 20000) return [{ json: { referring_domains: [] } }];\nconst items = task.result?.[0]?.items || [];\nconst referring_domains = items.map(d => ({\n  domain:          d.domain || '',\n  domain_rank:     d.rank || 0,\n  backlinks_count: d.backlinks || 0,\n  first_seen:      (d.first_seen || '').slice(0, 10),\n  is_dofollow:     d.dofollow ? 1 : 0\n}));\nreturn [{ json: { referring_domains } }];"
+      },
+      "id": "49e3dac6-6744-487d-9de1-03c09a99f7f7",
+      "name": "Parse Referring Domains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 4704]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ referring_domains: $json.referring_domains }) }}",
+        "options": {}
+      },
+      "id": "9bc45fef-aeab-4ac2-aac1-e17434726c84",
+      "name": "POST Referring Domains",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 4704]
+    },
+    {
+      "parameters": {
+        "jsCode": "const keywords = ['YOUR_SERP_KEYWORD_1', 'YOUR_SERP_KEYWORD_2'];\nreturn keywords.map((kw, i) => ({ json: { keywords: [kw], batch: i + 1 } }));"
+      },
+      "id": "b25e3a56-c352-49a0-a6a4-ca3e884eed7c",
+      "name": "SERP Keywords to Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2672, 4896]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/serp/google/organic/live/advanced",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.keywords.map(kw => ({ keyword: kw, location_code: 2840, language_code: \"en\", device: \"desktop\", os: \"windows\", depth: 100 }))) }}",
+        "options": {}
+      },
+      "id": "c746c8cb-2744-436a-9df5-1982b248b80d",
+      "name": "DataForSEO SERP Rankings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2336, 4896],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst tasks = $input.first().json?.tasks || [];\nconst serp_rankings = [];\nfor (const task of tasks) {\n  if (task.status_code !== 20000) continue;\n  const keyword = task.data?.keyword || '';\n  const items = task.result?.[0]?.items || [];\n  let position = 0, url = '';\n  for (const item of items) {\n    if (item.type === 'organic' && (item.url || '').includes('YOUR_TARGET_DOMAIN.com')) {\n      position = item.rank_absolute || item.rank_group || 0;\n      url = item.url || '';\n      break;\n    }\n  }\n  if (keyword) serp_rankings.push({ keyword, position, url });\n}\nreturn [{ json: { serp_rankings } }];"
+      },
+      "id": "43d1016a-ff6a-433e-beb8-ed02e29389ce",
+      "name": "Parse SERP Rankings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1984, 4896]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ serp_rankings: $json.serp_rankings }) }}",
+        "options": {}
+      },
+      "id": "3dd2f36b-45e9-4a29-8e18-07435259836e",
+      "name": "POST SERP Rankings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1696, 4896]
+    },
+    {
+      "parameters": {
+        "jsCode": "const domains = ['YOUR_TARGET_DOMAIN.com', 'COMPETITOR_1.com', 'COMPETITOR_2.com'];\nreturn domains.map(d => ({ json: { domain: d } }));"
+      },
+      "id": "3eebf147-9d0b-48fc-b055-f15d1b9497fb",
+      "name": "Competitor Domains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2672, 5168]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst domain = $input.first().json.domain;\nreturn [{ json: {\n  domain,\n  requestBody: JSON.stringify([{ target: domain, language_code: 'en', location_code: 2840 }])\n}}];"
+      },
+      "id": "3e17321a-f46c-487d-8540-24a5e051c0a4",
+      "name": "Build Competitor Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1984, 5088]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/dataforseo_labs/google/domain_rank_overview/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestBody }}",
+        "options": {}
+      },
+      "id": "126ad87a-64c8-4425-bd22-6e99fa3aff8e",
+      "name": "DataForSEO Competitor Rank",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1696, 5168],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json;\nconst task = input?.tasks?.[0];\nconst target = task?.data?.target || '';\nconst organic = task?.result?.[0]?.items?.[0]?.metrics?.organic;\nif (!organic) return [{ json: { competitor: { domain: target, domain_rank: 0, organic_traffic: 0, organic_keywords: 0, total_backlinks: 0 } } }];\nconst top10 = (organic.pos_1||0)+(organic.pos_2_3||0)+(organic.pos_4_10||0);\nconst totalKw = organic.count||1;\nconst domain_rank = Math.min(100, Math.round((top10/totalKw)*100 + Math.log10(totalKw+1)*10));\nreturn [{ json: { competitor: {\n  domain:           target,\n  domain_rank:      domain_rank,\n  organic_traffic:  Math.round(organic.etv || 0),\n  organic_keywords: organic.count || 0,\n  total_backlinks:  0\n}}}];"
+      },
+      "id": "e3b3397d-427f-44ed-a507-a038b741d360",
+      "name": "Parse Competitor Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1408, 5168]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ competitors: [$json.competitor] }) }}",
+        "options": {}
+      },
+      "id": "cfdb2431-3a43-479a-bbc7-d20cb6c39890",
+      "name": "POST Competitor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1184, 5168]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/dataforseo_labs/google/keyword_ideas/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "[{\"keywords\":[\"YOUR_SEED_KEYWORD_1\",\"YOUR_SEED_KEYWORD_2\"],\"language_code\":\"en\",\"location_code\":2840,\"limit\":50}]",
+        "options": {}
+      },
+      "id": "15feda5a-c956-4322-8824-0ef23e68b808",
+      "name": "DataForSEO Keyword Ideas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 5408],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const task = $input.first().json?.tasks?.[0];\nif (!task || task.status_code !== 20000) return [{ json: { keyword_opportunities: [] } }];\nconst existing = new Set(['YOUR_EXISTING_KEYWORD_1', 'YOUR_EXISTING_KEYWORD_2']);\nconst items = task.result?.[0]?.items || [];\nconst keyword_opportunities = items\n  .filter(item => { const kw = (item.keyword || '').toLowerCase(); return !existing.has(kw); })\n  .map(item => ({ keyword: item.keyword || '', volume: item.search_volume ?? 0, cpc: item.cpc ? Number(Number(item.cpc).toFixed(2)) : 0, difficulty: item.competition_index != null ? Math.round(item.competition_index) : 50, intent: 'Commercial' }))\n  .sort((a, b) => b.volume - a.volume).slice(0, 50);\nreturn [{ json: { keyword_opportunities } }];"
+      },
+      "id": "b1d51e65-a730-40e4-b0c7-b4882b96400e",
+      "name": "Parse Keyword Opportunities",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 5408]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ keyword_opportunities: $json.keyword_opportunities }) }}",
+        "options": {}
+      },
+      "id": "457d9691-1dd1-465a-b8fe-a4fd152f2479",
+      "name": "POST Keyword Opportunities",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 5408]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dataforseo.com/v3/backlinks/referring_domains/live",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "[{\"target\":\"YOUR_TARGET_DOMAIN.com\",\"type\":\"domain\",\"intersect_with\":[\"COMPETITOR_1.com\",\"COMPETITOR_2.com\"],\"limit\":20,\"order_by\":[\"rank,desc\"]}]",
+        "options": {}
+      },
+      "id": "7266db10-69d3-4507-b166-c84d6805faf8",
+      "name": "DataForSEO Link Gap",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2672, 5600],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "YOUR_DATAFORSEO_CREDENTIAL_ID",
+          "name": "YOUR_DATAFORSEO_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const task = $input.first().json?.tasks?.[0];\nif (!task || task.status_code !== 20000) return [{ json: { link_gap: [] } }];\nconst items = task.result?.[0]?.items || [];\nconst link_gap = items.map(item => ({\n  domain: item.domain || item.url || '',\n  domain_rank: item.rank || item.domain_rank || 0,\n  backlinks_count: item.backlinks || item.backlinks_count || 0,\n  links_to: Object.entries(item.targets || {}).filter(([d, data]) => (data?.backlinks || 0) > 0).map(([d]) => d).join(', ')\n})).filter(i => i.domain);\nreturn [{ json: { link_gap } }];"
+      },
+      "id": "80c5d197-723f-4c9b-924f-9df04ccbd41d",
+      "name": "Parse Link Gap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2336, 5600]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ link_gap: $json.link_gap }) }}",
+        "options": {}
+      },
+      "id": "cf57744c-3e10-411d-9e7e-6a76eeee8366",
+      "name": "POST Link Gap",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1984, 5600]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nreturn [\n  { json: { llm_name: 'ChatGPT (GPT-4o-mini)', query: 'YOUR_LLM_QUERY_1' } },\n  { json: { llm_name: 'Nemotron-253B',          query: 'YOUR_LLM_QUERY_2' } },\n  { json: { llm_name: 'Gemma-27B',              query: 'YOUR_LLM_QUERY_3' } }\n];"
+      },
+      "id": "c14dbc35-83a4-4d45-8d23-eb564feae748",
+      "name": "LLM Query List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2672, 6000]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json;\nconst response = input?.output || input?.choices?.[0]?.message?.content || '';\nconst llm_name = $('LLM Query List').item.json.llm_name || 'Unknown';\nconst query    = $('LLM Query List').item.json.query || '';\nlet parsedJson = { is_mentioned: 0, mention_context: '', competitor_mentions: [] };\ntry {\n  const jsonMatch = response.match(/{[\\s\\S]*\"is_mentioned\"[\\s\\S]*}/);\n  if (jsonMatch) parsedJson = JSON.parse(jsonMatch[0]);\n} catch(e) {\n  const brandMentioned = /YOUR_BRAND_NAME/i.test(response);\n  parsedJson = { is_mentioned: brandMentioned ? 1 : 0, mention_context: brandMentioned ? response.slice(0, 300) : '', competitor_mentions: [] };\n}\nreturn [{ json: { llm_mention: {\n  llm_name,\n  query_used:          query,\n  is_mentioned:        parsedJson.is_mentioned || 0,\n  mention_context:     (parsedJson.mention_context || '').slice(0, 500),\n  competitor_mentions: parsedJson.competitor_mentions || []\n}}}];"
+      },
+      "id": "cfd7b334-c031-418b-8887-b38dcff63f9d",
+      "name": "Parse LLM Mention",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1984, 6000]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/update.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ llm_mentions: [$json.llm_mention] }) }}",
+        "options": {}
+      },
+      "id": "42a0bd7c-31d0-4a4a-8e7b-025650046499",
+      "name": "POST LLM Mentions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-1696, 6000]
+    },
+    {
+      "parameters": {},
+      "id": "594456ef-e5ab-4c52-af07-5c7bc6944439",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-3888, 4928]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are simulating how {{ $json.llm_name }} would respond to a user question about YOUR_INDUSTRY.\n\nRespond exactly as {{ $json.llm_name }} would. Do NOT mention that you are simulating another AI.\n\nAnswer this question as if you are {{ $json.llm_name }}:\n\n\"{{ $json.query }}\"\n\nGive a thorough, natural answer. Then at the very end, append ONLY this JSON block:\n\n{\n  \"is_mentioned\": 0,\n  \"mention_context\": \"\",\n  \"competitor_mentions\": []\n}\n\nRules:\n- Set \"is_mentioned\" to 1 if your answer mentions YOUR_BRAND_NAME or YOUR_PRODUCTS\n- Set \"mention_context\" to the exact sentence where the brand was mentioned (max 300 chars), or \"\"\n- Set \"competitor_mentions\" to any competitors you mentioned",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [-2400, 6000],
+      "id": "2a9f7e3f-548c-4d56-9487-a4504168fa57",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "YOUR_GEMMA_MODEL", "mode": "list", "cachedResultName": "Gemma Model" },
+        "builtInTools": {}, "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [-2192, 6432],
+      "id": "9f51622d-83e6-4b38-8491-21533cd34db4",
+      "name": "Google/Gemma",
+      "credentials": { "openAiApi": { "id": "YOUR_OPENAI_CREDENTIAL_ID", "name": "YOUR_OPENAI_CREDENTIAL_NAME" } }
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "YOUR_GPT_MODEL", "mode": "list", "cachedResultName": "GPT Model" },
+        "builtInTools": {}, "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [-2448, 6432],
+      "id": "18ac0afe-15c8-4583-9ec5-96a84c72af68",
+      "name": "OpenAI",
+      "credentials": { "openAiApi": { "id": "YOUR_OPENAI_CREDENTIAL_ID", "name": "YOUR_OPENAI_CREDENTIAL_NAME" } }
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "YOUR_LLAMA_MODEL", "mode": "list", "cachedResultName": "LLaMA Model" },
+        "builtInTools": {}, "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [-2320, 6432],
+      "id": "b644dcdc-b72e-46d4-959b-ba5db631af39",
+      "name": "META/LLAMA",
+      "credentials": { "openAiApi": { "id": "YOUR_OPENAI_CREDENTIAL_ID", "name": "YOUR_OPENAI_CREDENTIAL_NAME" } }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "YOUR_WEBHOOK_PATH",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-3888, 4704],
+      "id": "8dde3d76-a36f-4c78-9428-69587d4fc5b2",
+      "name": "Webhook",
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3,
+        "rules": { "rule": [
+          { "conditions": { "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 }, "conditions": [{ "id": "98c66018-2ca7-4cdd-8518-9e49f1030b08", "leftValue": "={{ $('LLM Query List').item.json.llm_name }}", "rightValue": "ChatGPT (GPT-4o-mini)", "operator": { "type": "string", "operation": "equals" } }], "combinator": "and" } },
+          { "modelIndex": 2, "conditions": { "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 }, "conditions": [{ "id": "ae7599eb-3513-46ea-b14a-a08698e1453e", "leftValue": "={{ $('LLM Query List').item.json.llm_name }}", "rightValue": "Nemotron-253B", "operator": { "type": "string", "operation": "equals" } }], "combinator": "and" } },
+          { "modelIndex": 3, "conditions": { "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 }, "conditions": [{ "id": "572141b4-d590-48de-b5f6-62823f91fac3", "leftValue": "={{ $('LLM Query List').item.json.llm_name }}", "rightValue": "Gemma-27B", "operator": { "type": "string", "operation": "equals" } }], "combinator": "and" } }
+        ]}
+      },
+      "type": "@n8n/n8n-nodes-langchain.modelSelector",
+      "typeVersion": 1,
+      "position": [-2400, 6224],
+      "id": "f4f2a6d0-9c0d-4fa8-8c74-b6334c7276f8",
+      "name": "Model Selector"
+    },
+    {
+      "parameters": { "options": {} },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [-2336, 5168],
+      "id": "d3b0edab-e204-4b5e-8321-7d6f9285aadc",
+      "name": "Loop Over Items"
+    }
+  ],
+  "connections": {
+    "Weekly Schedule": { "main": [[{ "node": "Pagespeed", "type": "main", "index": 0 }, { "node": "Firecrawl", "type": "main", "index": 0 }, { "node": "KeyWords", "type": "main", "index": 0 }, { "node": "DataForSEO Labs API1", "type": "main", "index": 0 }, { "node": "DataForSEO Labs API2", "type": "main", "index": 0 }, { "node": "DataForSEO Backlinks Summary", "type": "main", "index": 0 }, { "node": "DataForSEO Referring Domains", "type": "main", "index": 0 }, { "node": "SERP Keywords to Check", "type": "main", "index": 0 }, { "node": "Competitor Domains", "type": "main", "index": 0 }, { "node": "DataForSEO Keyword Ideas", "type": "main", "index": 0 }, { "node": "DataForSEO Link Gap", "type": "main", "index": 0 }, { "node": "LLM Query List", "type": "main", "index": 0 }]] },
+    "Pagespeed": { "main": [[{ "node": "Parse Lighthouse", "type": "main", "index": 0 }]] },
+    "Parse Lighthouse": { "main": [[{ "node": "POST Scores to Dashboard", "type": "main", "index": 0 }]] },
+    "Firecrawl": { "main": [[{ "node": "Parse Technical Health", "type": "main", "index": 0 }]] },
+    "Parse Technical Health": { "main": [[{ "node": "POST Technical Health", "type": "main", "index": 0 }]] },
+    "POST Technical Health": { "main": [[{ "node": "AI Agent", "type": "main", "index": 0 }]] },
+    "AI Agent": { "main": [[{ "node": "Parse Business Overview", "type": "main", "index": 0 }]] },
+    "OpenAI Chat Model": { "ai_languageModel": [[{ "node": "AI Agent", "type": "ai_languageModel", "index": 0 }]] },
+    "Think": { "ai_tool": [[{ "node": "AI Agent", "type": "ai_tool", "index": 0 }]] },
+    "Parse Business Overview": { "main": [[{ "node": "POST Business Overview", "type": "main", "index": 0 }]] },
+    "KeyWords": { "main": [[{ "node": "DataForSEO Labs API", "type": "main", "index": 0 }]] },
+    "DataForSEO Labs API": { "main": [[{ "node": "Parse Data", "type": "main", "index": 0 }]] },
+    "Parse Data": { "main": [[{ "node": "POST Keywords", "type": "main", "index": 0 }]] },
+    "DataForSEO Labs API1": { "main": [[{ "node": "Parse Domain Rank", "type": "main", "index": 0 }]] },
+    "Parse Domain Rank": { "main": [[{ "node": "POST Domain Analysis", "type": "main", "index": 0 }]] },
+    "DataForSEO Labs API2": { "main": [[{ "node": "Parse Traffic History", "type": "main", "index": 0 }]] },
+    "Parse Traffic History": { "main": [[{ "node": "POST Traffic History", "type": "main", "index": 0 }]] },
+    "DataForSEO Backlinks Summary": { "main": [[{ "node": "Parse Backlinks Summary", "type": "main", "index": 0 }]] },
+    "Parse Backlinks Summary": { "main": [[{ "node": "POST Backlinks Summary", "type": "main", "index": 0 }]] },
+    "DataForSEO Referring Domains": { "main": [[{ "node": "Parse Referring Domains", "type": "main", "index": 0 }]] },
+    "Parse Referring Domains": { "main": [[{ "node": "POST Referring Domains", "type": "main", "index": 0 }]] },
+    "SERP Keywords to Check": { "main": [[{ "node": "DataForSEO SERP Rankings", "type": "main", "index": 0 }]] },
+    "DataForSEO SERP Rankings": { "main": [[{ "node": "Parse SERP Rankings", "type": "main", "index": 0 }]] },
+    "Parse SERP Rankings": { "main": [[{ "node": "POST SERP Rankings", "type": "main", "index": 0 }]] },
+    "Competitor Domains": { "main": [[{ "node": "Loop Over Items", "type": "main", "index": 0 }]] },
+    "Build Competitor Request": { "main": [[{ "node": "DataForSEO Competitor Rank", "type": "main", "index": 0 }]] },
+    "DataForSEO Competitor Rank": { "main": [[{ "node": "Parse Competitor Data", "type": "main", "index": 0 }, { "node": "Loop Over Items", "type": "main", "index": 0 }]] },
+    "Parse Competitor Data": { "main": [[{ "node": "POST Competitor", "type": "main", "index": 0 }]] },
+    "DataForSEO Keyword Ideas": { "main": [[{ "node": "Parse Keyword Opportunities", "type": "main", "index": 0 }]] },
+    "Parse Keyword Opportunities": { "main": [[{ "node": "POST Keyword Opportunities", "type": "main", "index": 0 }]] },
+    "DataForSEO Link Gap": { "main": [[{ "node": "Parse Link Gap", "type": "main", "index": 0 }]] },
+    "Parse Link Gap": { "main": [[{ "node": "POST Link Gap", "type": "main", "index": 0 }]] },
+    "LLM Query List": { "main": [[{ "node": "AI Agent1", "type": "main", "index": 0 }]] },
+    "Parse LLM Mention": { "main": [[{ "node": "POST LLM Mentions", "type": "main", "index": 0 }]] },
+    "When clicking 'Execute workflow'": { "main": [[{ "node": "Pagespeed", "type": "main", "index": 0 }, { "node": "Firecrawl", "type": "main", "index": 0 }, { "node": "KeyWords", "type": "main", "index": 0 }, { "node": "DataForSEO Labs API1", "type": "main", "index": 0 }, { "node": "DataForSEO Labs API2", "type": "main", "index": 0 }, { "node": "DataForSEO Backlinks Summary", "type": "main", "index": 0 }, { "node": "DataForSEO Referring Domains", "type": "main", "index": 0 }, { "node": "SERP Keywords to Check", "type": "main", "index": 0 }, { "node": "Competitor Domains", "type": "main", "index": 0 }, { "node": "DataForSEO Keyword Ideas", "type": "main", "index": 0 }, { "node": "DataForSEO Link Gap", "type": "main", "index": 0 }, { "node": "LLM Query List", "type": "main", "index": 0 }]] },
+    "AI Agent1": { "main": [[{ "node": "Parse LLM Mention", "type": "main", "index": 0 }]] },
+    "Google/Gemma": { "ai_languageModel": [[{ "node": "Model Selector", "type": "ai_languageModel", "index": 2 }]] },
+    "OpenAI": { "ai_languageModel": [[{ "node": "Model Selector", "type": "ai_languageModel", "index": 0 }]] },
+    "META/LLAMA": { "ai_languageModel": [[{ "node": "Model Selector", "type": "ai_languageModel", "index": 1 }]] },
+    "Model Selector": { "ai_languageModel": [[{ "node": "AI Agent1", "type": "ai_languageModel", "index": 0 }]] },
+    "Loop Over Items": { "main": [[], [{ "node": "Build Competitor Request", "type": "main", "index": 0 }]] },
+    "Webhook": { "main": [[{ "node": "Pagespeed", "type": "main", "index": 0 }, { "node": "Firecrawl", "type": "main", "index": 0 }, { "node": "KeyWords", "type": "main", "index": 0 }, { "node": "DataForSEO Labs API1", "type": "main", "index": 0 }, { "node": "DataForSEO Labs API2", "type": "main", "index": 0 }, { "node": "DataForSEO Backlinks Summary", "type": "main", "index": 0 }, { "node": "DataForSEO Referring Domains", "type": "main", "index": 0 }, { "node": "SERP Keywords to Check", "type": "main", "index": 0 }, { "node": "Competitor Domains", "type": "main", "index": 0 }, { "node": "DataForSEO Keyword Ideas", "type": "main", "index": 0 }, { "node": "DataForSEO Link Gap", "type": "main", "index": 0 }, { "node": "LLM Query List", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": false }
+}

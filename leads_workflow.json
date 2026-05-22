@@ -1,0 +1,253 @@
+{
+  "name": "Sales Lead Generation",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Sales Lead Form",
+        "formFields": {
+          "values": [
+            { "fieldLabel": "State" },
+            { "fieldLabel": "City" },
+            { "fieldLabel": "Profession" }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [-1712, 304],
+      "id": "2b3b48ef-baea-4618-97df-1f20d0ce2938",
+      "name": "On form submission",
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const data = item.json;\n  const formattedProfession = data.Profession.replace(/\\s+/g, '+');\n  const formattedCity = data.City.replace(/\\s+/g, '+');\n  return { json: { ...data, formattedProfession, formattedCity } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1488, 304],
+      "id": "e88d4cc5-a979-4fcc-9391-a6793d113702",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6471a106-2e18-4ca6-980e-a024c4d42be8",
+              "name": "website",
+              "value": "=https://www.yellowpages.com/search?search_terms={{ $json.formattedProfession }}&geo_location_terms={{ $json.formattedCity }}%2C+{{ $json.State }}",
+              "type": "string"
+            },
+            {
+              "id": "a8c416f2-5410-4493-a1ed-d51282566216",
+              "name": "pages",
+              "value": "1",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-1264, 304],
+      "id": "49bb42a7-ecdd-40fe-9391-89856cd2c7b6",
+      "name": "Website"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "920c0da2-b882-4504-bdf4-7e697785f028",
+              "name": "counter",
+              "value": 2,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-1040, 304],
+      "id": "6d0c2a24-5321-49e0-b025-d96d455d7c72",
+      "name": "init"
+    },
+    {
+      "parameters": {
+        "jsCode": "const websiteData = $(\"Website\").all()[0]?.json;\nconst pages = Array.from({ length: websiteData.pages }, (_, i) => i + 1);\nconst urls = pages.map((page) => ({ json: { url: `${websiteData.website}&page=${page}` } }));\nreturn urls;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-816, 304],
+      "id": "b992d293-caa2-4678-b18c-9c1bbd31b1e6",
+      "name": "generate_URL"
+    },
+    {
+      "parameters": {
+        "batchSize": "=1",
+        "options": { "reset": false }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [-592, 304],
+      "id": "eb676ed4-fa14-4fbc-b1ef-1c689088e4a6",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "operation": "scrape",
+        "url": "={{ $json.url }}",
+        "requestOptions": {}
+      },
+      "type": "@mendable/n8n-nodes-firecrawl.firecrawl",
+      "typeVersion": 1,
+      "position": [-368, 176],
+      "id": "b6641e01-01f4-4e1c-90ea-fd77776fd6d5",
+      "name": "/scrape",
+      "credentials": {
+        "firecrawlApi": {
+          "id": "YOUR_FIRECRAWL_CREDENTIAL_ID",
+          "name": "YOUR_FIRECRAWL_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.data.markdown }}",
+        "schemaType": "manual",
+        "inputSchema": "{\n\t\"type\": \"array\",\n\t\"items\": {\n\t\t\"type\": \"object\",\n\t\t\"properties\": {\n\t\t\t\"company_name\": { \"type\": \"string\" },\n\t\t\t\"phone_number\": { \"type\": \"string\", \"pattern\": \"^\\\\+?[0-9]{7,15}$\" },\n\t\t\t\"website\": { \"type\": \"string\" },\n\t\t\t\"address\": { \"type\": \"string\" },\n\t\t\t\"year_in_business\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 99 }\n\t\t}\n\t}\n}",
+        "options": {
+          "systemPromptTemplate": "You are an expert extraction algorithm.\nOnly extract relevant information from the text.\nIf you do not know the value of an attribute asked to extract, you may omit the attribute's value.\nAlways output the data in a json array called results.\nYour goal is to extract all the companies of the page. To do so, you will give: company name, phone number, website, address, number of years in business, for each result you can find."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1,
+      "position": [-144, 176],
+      "id": "ef0d3016-299e-4c4e-85df-b37fa84edd76",
+      "name": "Information Extractor",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "YOUR_MODEL_NAME",
+          "mode": "list",
+          "cachedResultName": "Your LLM Model"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [-80, 400],
+      "id": "cc493614-cfab-491b-8931-76f05c172b6c",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "YOUR_OPENAI_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "output",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [208, 176],
+      "id": "745537b0-a2ce-4e2d-95c0-1bd23e9658bd",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_DASHBOARD_URL/api/leads_api.php?action=add",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-API-Key", "value": "YOUR_DASHBOARD_API_KEY" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ leads: [{ company_name: $json.company_name || '', phone_number: $json.phone_number || '', website: $json.website || '', address: $json.address || '', state: $('On form submission').first().json.State || '', city: $('On form submission').first().json.City || '', profession: $('On form submission').first().json.Profession || '' }] }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [432, 128],
+      "id": "47c57001-4c68-4e57-a4fd-87c808fc5066",
+      "name": "Post on HTML"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Sales Leads Sheet"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "company_name": "={{ $json.company_name }}",
+            "phone_number": "={{ $json.phone_number }}",
+            "website": "={{ $json.website }}",
+            "address": "={{ $json.address }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "company_name", "displayName": "company_name", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "phone_number", "displayName": "phone_number", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "website", "displayName": "website", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "address", "displayName": "address", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [432, 400],
+      "id": "2d9b2fb1-bff0-47c0-b35f-572eb18f35a3",
+      "name": "Google Sheets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "YOUR_GOOGLE_SHEETS_CREDENTIAL_NAME"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On form submission": { "main": [[{ "node": "Code in JavaScript", "type": "main", "index": 0 }]] },
+    "Code in JavaScript": { "main": [[{ "node": "Website", "type": "main", "index": 0 }]] },
+    "Website": { "main": [[{ "node": "init", "type": "main", "index": 0 }]] },
+    "init": { "main": [[{ "node": "generate_URL", "type": "main", "index": 0 }]] },
+    "generate_URL": { "main": [[{ "node": "Loop Over Items", "type": "main", "index": 0 }]] },
+    "Loop Over Items": { "main": [[], [{ "node": "/scrape", "type": "main", "index": 0 }]] },
+    "/scrape": { "main": [[{ "node": "Information Extractor", "type": "main", "index": 0 }]] },
+    "Information Extractor": { "main": [[{ "node": "Split Out", "type": "main", "index": 0 }]] },
+    "OpenAI Chat Model": { "ai_languageModel": [[{ "node": "Information Extractor", "type": "ai_languageModel", "index": 0 }]] },
+    "Split Out": { "main": [[{ "node": "Post on HTML", "type": "main", "index": 0 }, { "node": "Google Sheets", "type": "main", "index": 0 }]] },
+    "Google Sheets": { "main": [[{ "node": "Loop Over Items", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": false }
+}
